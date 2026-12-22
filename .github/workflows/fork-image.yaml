@@ -1,0 +1,50 @@
+# Not in the upstream repository. Publishes the fork's image, which upstream's
+# chart runs through operator.image. The release workflow cannot do it: it builds
+# the image name from the owner, and a registry takes no capitals.
+name: fork-image
+on:
+  push:
+    # main stays a copy of upstream's.
+    branches:
+      - 'fork'
+    tags:
+      - 'v*-fork.*'
+permissions:
+  contents: read
+  packages: write
+defaults:
+  run:
+    shell: bash
+env:
+  IMAGE: ghcr.io/0skillallluck/netbird-operator
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 #v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The other workflows do not run for these, and the image gets deployed.
+      - name: Run unit tests
+        run: make test-unit
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 #v4.4.1
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 #v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push image
+        run: |
+          make bin/linux-amd64/netbird-operator bin/linux-arm64/netbird-operator VERSION="${GITHUB_REF_NAME}"
+          docker buildx build --push \
+            --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "${IMAGE}:${GITHUB_REF_NAME}" \
+            --tag "${IMAGE}:sha-${GITHUB_SHA::7}" .
