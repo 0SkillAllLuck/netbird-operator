@@ -45,8 +45,9 @@ Annotations on the HTTPRoute decide who gets through the proxy. They are the onl
 
 | Annotation | Value |
 |---|---|
-| `netbird.io/proxy-auth` | Required. `none`, or any of `sso`, `password` and `pin`, separated by commas. The visitor picks one of them. |
-| `netbird.io/proxy-auth-secret` | Name of the Secret in the namespace of the route with the keys `password` and `pin`. The PIN has 6 digits. |
+| `netbird.io/proxy-auth` | Required. `none`, or any of `sso`, `password`, `pin` and `header`, separated by commas. The visitor needs one of them. |
+| `netbird.io/proxy-auth-secret` | Name of the Secret in the namespace of the route with the keys `password`, `pin` and `header`. The PIN has 6 digits. |
+| `netbird.io/proxy-auth-header` | Name of the request header that has to have the value of the `header` key. For clients that cannot fill in a login page, such as an uptime monitor. |
 | `netbird.io/proxy-sso-groups` | NetBird groups that may log in with `sso`. Everyone in the account may without it. |
 | `netbird.io/proxy-allowed-countries`, `netbird.io/proxy-blocked-countries` | Two-letter country codes. |
 | `netbird.io/proxy-allowed-cidrs`, `netbird.io/proxy-blocked-cidrs` | CIDRs. |
