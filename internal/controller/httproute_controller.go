@@ -232,7 +232,9 @@ func (r *HTTPRouteReconciler) proxyTargets(ctx context.Context, hr *gwv1.HTTPRou
 					WithNetworkRouterRef(nbv1alpha1ac.CrossNamespaceReference().WithName(netRouter.Name).WithNamespace(netRouter.Namespace)).
 					WithServiceRef(corev1.LocalObjectReference{Name: svc.Name}),
 			)
-		err = r.Client.Apply(ctx, netResourceAC, client.ForceOwnership)
+		// Routes to the same Service share the resource. Applied under one name,
+		// each would take the owner reference of the others away.
+		err = r.Client.Apply(ctx, netResourceAC, client.ForceOwnership, client.FieldOwner("netbird-operator-httproute-"+string(hr.UID)))
 		if err != nil {
 			return nil, false, err
 		}

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -57,6 +58,8 @@ var proxyAnnotations = []string{
 	proxyBlockedCountriesAnnotation,
 	proxyCrowdSecAnnotation,
 }
+
+var pinRegexp = regexp.MustCompile(`^[0-9]{6}$`)
 
 // invalidRouteError is a problem with the route or what it refers to, as opposed
 // to a failure to find out. The route must not stay published with it.
@@ -190,9 +193,13 @@ func (r *HTTPRouteReconciler) proxyAuth(ctx context.Context, hr *gwv1.HTTPRoute)
 			}
 			if method == proxyPasswordKey {
 				auth.PasswordAuth = &api.PasswordAuthConfig{Enabled: true, Password: value}
-			} else {
-				auth.PinAuth = &api.PINAuthConfig{Enabled: true, Pin: value}
+				continue
 			}
+			// The login page takes no other PIN, and the API does not say so.
+			if !pinRegexp.MatchString(value) {
+				return auth, invalidRoute("Secret %s: the pin must be 6 digits", secret.Name)
+			}
+			auth.PinAuth = &api.PINAuthConfig{Enabled: true, Pin: value}
 		default:
 			return auth, invalidRoute("annotation %s: unknown login %q", proxyAuthAnnotation, method)
 		}

@@ -267,6 +267,14 @@ var _ = Describe("HTTPRoute Controller", func() {
 			Expect(proxyServices()).To(BeEmpty())
 		})
 
+		It("refuses a PIN the login page would not take", func() {
+			createSecret(map[string]string{"pin": "1234"})
+			annotate(map[string]string{proxyAuthAnnotation: "pin", proxyAuthSecretAnnotation: "login"})
+			reconcileRoute()
+			Expect(proxyServices()).To(BeEmpty())
+			Expect(accepted().Message).To(ContainSubstring("6 digits"))
+		})
+
 		It("leaves a service it did not publish alone while the route is invalid", func() {
 			annotate(nil)
 			// BeforeEach recorded the hostname, as a route that was valid would.
@@ -300,6 +308,47 @@ var _ = Describe("HTTPRoute Controller", func() {
 			Expect(hr.Finalizers).To(BeEmpty())
 			err := k8sClient.Get(ctx, client.ObjectKey{Namespace: route.Namespace, Name: "web"}, &nbv1alpha1.NetworkResource{})
 			Expect(kerrors.IsNotFound(err)).To(BeTrue())
+		})
+
+		It("shares the network resource of a Service with another route", func() {
+			reconcileRoute()
+			hr := &gwv1.HTTPRoute{}
+			Expect(k8sClient.Get(ctx, route, hr)).To(Succeed())
+			other := &gwv1.HTTPRoute{
+				ObjectMeta: metav1.ObjectMeta{Name: "monitor", Namespace: route.Namespace, Annotations: map[string]string{
+					proxyAuthAnnotation:         "none",
+					proxyAllowedCIDRsAnnotation: "203.0.113.7/32",
+				}},
+				Spec: *hr.Spec.DeepCopy(),
+			}
+			other.Spec.Hostnames = []gwv1.Hostname{"monitor.example.com"}
+			Expect(k8sClient.Create(ctx, other)).To(Succeed())
+			reconcileOther := func() {
+				GinkgoHelper()
+				_, err := rec.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(other)})
+				Expect(err).NotTo(HaveOccurred())
+			}
+			reconcileOther()
+
+			// Taking turns must settle, as every change to the resource reconciles
+			// both routes again.
+			netResource := &nbv1alpha1.NetworkResource{}
+			key := client.ObjectKey{Namespace: route.Namespace, Name: "web"}
+			Expect(k8sClient.Get(ctx, key, netResource)).To(Succeed())
+			Expect(netResource.OwnerReferences).To(HaveLen(3))
+			version := netResource.ResourceVersion
+			reconcileRoute()
+			reconcileOther()
+			Expect(k8sClient.Get(ctx, key, netResource)).To(Succeed())
+			Expect(netResource.ResourceVersion).To(Equal(version))
+			Expect(proxyServices()).To(HaveLen(2))
+
+			Expect(k8sClient.Delete(ctx, other)).To(Succeed())
+			reconcileOther()
+			Expect(k8sClient.Get(ctx, key, netResource)).To(Succeed())
+			Expect(netResource.OwnerReferences).To(HaveLen(2))
+			Expect(proxyServices()).To(HaveLen(1))
+			Expect(proxyServices()[0].Domain).To(Equal(hostname))
 		})
 
 		It("unpublishes a deleted route", func() {
