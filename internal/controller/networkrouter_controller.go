@@ -73,9 +73,11 @@ func (r *NetworkRouterReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	}
 
 	// Ensure the DNS Zone exists.
-	_, err = netbirdutil.GetDNSZoneByName(ctx, r.Netbird, netRouter.Spec.DNSZoneRef.Name)
-	if err != nil {
-		return ctrl.Result{}, err
+	if netRouter.Spec.DNSZoneRef != nil {
+		_, err = netbirdutil.GetDNSZoneByName(ctx, r.Netbird, netRouter.Spec.DNSZoneRef.Name)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 
 	controllerutil.AddFinalizer(netRouter, k8sutil.Finalizer("networkrouter"))

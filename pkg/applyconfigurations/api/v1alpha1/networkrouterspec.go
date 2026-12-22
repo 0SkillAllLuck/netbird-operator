@@ -10,6 +10,7 @@ package v1alpha1
 // NetworkRouterSpec defines the desired state of NetworkRouter.
 type NetworkRouterSpecApplyConfiguration struct {
 	// DNSZoneRef is a reference to the DNS zone used to create records for resources.
+	// Without it, resources are only reachable by IP address and through the reverse proxy.
 	DNSZoneRef *DNSZoneReferenceApplyConfiguration `json:"dnsZoneRef,omitempty"`
 	// Netbird client image.
 	Image *string `json:"image,omitempty"`

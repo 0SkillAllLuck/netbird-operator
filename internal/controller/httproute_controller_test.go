@@ -50,9 +50,6 @@ var _ = Describe("HTTPRoute Controller", func() {
 			Expect(k8sClient.Create(ctx, gwc)).To(Succeed())
 			netRouter := &nbv1alpha1.NetworkRouter{
 				ObjectMeta: metav1.ObjectMeta{Name: "router", Namespace: ns.Name},
-				Spec: nbv1alpha1.NetworkRouterSpec{
-					DNSZoneRef: nbv1alpha1.DNSZoneReference{Name: "example.com"},
-				},
 			}
 			Expect(k8sClient.Create(ctx, netRouter)).To(Succeed())
 			gw := &gwv1.Gateway{

@@ -10,8 +10,9 @@ import (
 // NetworkRouterSpec defines the desired state of NetworkRouter.
 type NetworkRouterSpec struct {
 	// DNSZoneRef is a reference to the DNS zone used to create records for resources.
-	// +required
-	DNSZoneRef DNSZoneReference `json:"dnsZoneRef"`
+	// Without it, resources are only reachable by IP address and through the reverse proxy.
+	// +optional
+	DNSZoneRef *DNSZoneReference `json:"dnsZoneRef,omitempty"`
 
 	// Netbird client image.
 	// +optional
