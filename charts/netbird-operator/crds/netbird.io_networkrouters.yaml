@@ -47,8 +47,9 @@ spec:
             description: NetworkRouterSpec defines the desired state of NetworkRouter.
             properties:
               dnsZoneRef:
-                description: DNSZoneRef is a reference to the DNS zone used to create
-                  records for resources.
+                description: |-
+                  DNSZoneRef is a reference to the DNS zone used to create records for resources.
+                  Without it, resources are only reachable by IP address and through the reverse proxy.
                 properties:
                   name:
                     description: Name is the domain name of an existing Netbird DNS
@@ -87,8 +88,6 @@ spec:
                     minimum: 1
                     type: integer
                 type: object
-            required:
-            - dnsZoneRef
             type: object
           status:
             default:

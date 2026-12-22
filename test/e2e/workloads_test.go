@@ -144,7 +144,7 @@ func routerFor(namespace string, replicas int32) *nbv1alpha1.NetworkRouter {
 			Namespace: namespace,
 		},
 		Spec: nbv1alpha1.NetworkRouterSpec{
-			DNSZoneRef: nbv1alpha1.DNSZoneReference{Name: dnsZone},
+			DNSZoneRef: &nbv1alpha1.DNSZoneReference{Name: dnsZone},
 			WorkloadOverride: &nbv1alpha1.WorkloadOverride{
 				Replicas: &replicas,
 			},

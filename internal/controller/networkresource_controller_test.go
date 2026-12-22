@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	netbird "github.com/netbirdio/netbird/shared/management/client/rest"
 	"github.com/netbirdio/netbird/shared/management/http/api"
 
 	nbv1alpha1 "github.com/netbirdio/kubernetes-operator/api/v1alpha1"
@@ -95,7 +96,7 @@ var _ = Describe("NetworkResource Controller", func() {
 					Namespace: nn.Namespace,
 				},
 				Spec: nbv1alpha1.NetworkRouterSpec{
-					DNSZoneRef: nbv1alpha1.DNSZoneReference{
+					DNSZoneRef: &nbv1alpha1.DNSZoneReference{
 						Name: "cluster.local",
 					},
 				},
@@ -173,6 +174,31 @@ var _ = Describe("NetworkResource Controller", func() {
 			Expect(netResource.Status.ResourceID).To(BeEmpty())
 			Expect(netResource.Status.DNSRecordID).To(BeEmpty())
 		}
+
+		It("deletes the DNS record when the router no longer has a zone", func() {
+			netRouter := createNetworkRouter()
+			svc := createService(corev1.ServiceSpec{Ports: []corev1.ServicePort{{Port: 8080}}})
+			netResource := reconcileNetworkResource(netRouter, svc)
+			expectExposed(netResource, svc)
+			zoneID, recordID := netResource.Status.DNSZoneID, netResource.Status.DNSRecordID
+
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(netRouter), netRouter)).To(Succeed())
+			netRouter.Spec.DNSZoneRef = nil
+			Expect(k8sClient.Update(ctx, netRouter)).To(Succeed())
+			// The router has to reconcile without one, too.
+			_, err := netRouterRec.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(netRouter)})
+			Expect(err).NotTo(HaveOccurred())
+			_, err = netResourceRec.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(k8sClient.Get(ctx, nn, netResource)).To(Succeed())
+			Expect(meta.IsStatusConditionTrue(netResource.Status.Conditions, nbv1alpha1.ReadyCondition)).To(BeTrue())
+			Expect(netResource.Status.ResourceID).NotTo(BeEmpty())
+			Expect(netResource.Status.DNSZoneID).To(BeEmpty())
+			Expect(netResource.Status.DNSRecordID).To(BeEmpty())
+			_, err = netResourceRec.Netbird.DNSZones.GetRecord(ctx, zoneID, recordID)
+			Expect(netbird.IsNotFound(err)).To(BeTrue())
+		})
 
 		It("creates a network resource and DNS record", func() {
 			netRouter := createNetworkRouter()

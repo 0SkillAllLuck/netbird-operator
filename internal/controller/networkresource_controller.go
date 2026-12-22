@@ -157,20 +157,41 @@ func (r *NetworkResourceReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		return ctrl.Result{}, err
 	}
 
-	// Create DNS records for resource.
-	zone, err := netbirdutil.GetDNSZoneByName(ctx, r.Netbird, netRouter.Spec.DNSZoneRef.Name)
+	err = r.reconcileDNSRecord(ctx, netResource, netRouter, svc)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
-	// If zone has changed we need to delete the old records.
+	conditions.MarkTrue(netResource, nbv1alpha1.ReadyCondition, nbv1alpha1.ReconciledReason, "")
+	err = sp.Patch(ctx, netResource, patch.WithStatusObservedGeneration{})
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{}, nil
+}
+
+// reconcileDNSRecord creates the record for the resource in the router's zone. If
+// the router has none, or another one, it deletes the record created before.
+func (r *NetworkResourceReconciler) reconcileDNSRecord(ctx context.Context, netResource *nbv1alpha1.NetworkResource, netRouter *nbv1alpha1.NetworkRouter, svc *corev1.Service) error {
+	var zone api.Zone
+	if netRouter.Spec.DNSZoneRef != nil {
+		var err error
+		zone, err = netbirdutil.GetDNSZoneByName(ctx, r.Netbird, netRouter.Spec.DNSZoneRef.Name)
+		if err != nil {
+			return err
+		}
+	}
+
 	if netResource.Status.DNSZoneID != "" && netResource.Status.DNSZoneID != zone.Id {
-		err = r.Netbird.DNSZones.DeleteRecord(ctx, netResource.Status.DNSZoneID, netResource.Status.DNSRecordID)
+		err := r.Netbird.DNSZones.DeleteRecord(ctx, netResource.Status.DNSZoneID, netResource.Status.DNSRecordID)
 		if err != nil && !netbird.IsNotFound(err) {
-			return ctrl.Result{}, err
+			return err
 		}
 		netResource.Status.DNSZoneID = ""
 		netResource.Status.DNSRecordID = ""
+	}
+	if netRouter.Spec.DNSZoneRef == nil {
+		return nil
 	}
 
 	recordID, err := func() (string, error) {
@@ -196,17 +217,11 @@ func (r *NetworkResourceReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		return recordResp.Id, nil
 	}()
 	if err != nil {
-		return ctrl.Result{}, err
+		return err
 	}
 	netResource.Status.DNSZoneID = zone.Id
 	netResource.Status.DNSRecordID = recordID
-
-	conditions.MarkTrue(netResource, nbv1alpha1.ReadyCondition, nbv1alpha1.ReconciledReason, "")
-	err = sp.Patch(ctx, netResource, patch.WithStatusObservedGeneration{})
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-	return ctrl.Result{}, nil
+	return nil
 }
 
 func (r *NetworkResourceReconciler) reconcileDelete(ctx context.Context, sp *patch.SerialPatcher, netResource *nbv1alpha1.NetworkResource) (ctrl.Result, error) {

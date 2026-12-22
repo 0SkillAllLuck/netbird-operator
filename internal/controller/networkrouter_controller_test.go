@@ -99,7 +99,7 @@ var _ = Describe("NetworkRouter Controller", func() {
 				},
 				Spec: nbv1alpha1.NetworkRouterSpec{
 					WorkloadOverride: override,
-					DNSZoneRef: nbv1alpha1.DNSZoneReference{
+					DNSZoneRef: &nbv1alpha1.DNSZoneReference{
 						Name: "cluster.local",
 					},
 				},
@@ -216,7 +216,7 @@ var _ = Describe("NetworkRouter Controller", func() {
 					Namespace: nn.Namespace,
 				},
 				Spec: nbv1alpha1.NetworkRouterSpec{
-					DNSZoneRef: nbv1alpha1.DNSZoneReference{
+					DNSZoneRef: &nbv1alpha1.DNSZoneReference{
 						Name: "cluster.local",
 					},
 				},
@@ -279,7 +279,7 @@ var _ = Describe("NetworkRouter Controller", func() {
 					Namespace: nn.Namespace,
 				},
 				Spec: nbv1alpha1.NetworkRouterSpec{
-					DNSZoneRef: nbv1alpha1.DNSZoneReference{
+					DNSZoneRef: &nbv1alpha1.DNSZoneReference{
 						Name: "cluster.local",
 					},
 				},

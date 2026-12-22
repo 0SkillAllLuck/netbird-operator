@@ -65,7 +65,7 @@ var _ = Describe("NetworkEgress Controller", func() {
 					Namespace: nn.Namespace,
 				},
 				Spec: nbv1alpha1.NetworkRouterSpec{
-					DNSZoneRef: nbv1alpha1.DNSZoneReference{
+					DNSZoneRef: &nbv1alpha1.DNSZoneReference{
 						Name: "foo.bar",
 					},
 				},
