@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - 'main'
+      - 'fork'
   workflow_dispatch:
     inputs:
       full_matrix:
