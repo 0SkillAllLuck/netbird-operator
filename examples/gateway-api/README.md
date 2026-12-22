@@ -46,7 +46,7 @@ Annotations on the HTTPRoute decide who gets through the proxy. They are the onl
 | Annotation | Value |
 |---|---|
 | `netbird.io/proxy-auth` | Required. `none`, or any of `sso`, `password` and `pin`, separated by commas. The visitor picks one of them. |
-| `netbird.io/proxy-auth-secret` | Name of the Secret in the namespace of the route with the keys `password` and `pin`. |
+| `netbird.io/proxy-auth-secret` | Name of the Secret in the namespace of the route with the keys `password` and `pin`. The PIN has 6 digits. |
 | `netbird.io/proxy-sso-groups` | NetBird groups that may log in with `sso`. Everyone in the account may without it. |
 | `netbird.io/proxy-allowed-countries`, `netbird.io/proxy-blocked-countries` | Two-letter country codes. |
 | `netbird.io/proxy-allowed-cidrs`, `netbird.io/proxy-blocked-cidrs` | CIDRs. |
@@ -55,6 +55,8 @@ Annotations on the HTTPRoute decide who gets through the proxy. They are the onl
 A route is not published, or no longer, when `netbird.io/proxy-auth` is missing, when one of these annotations is misspelled or invalid, or when the Secret or a group does not exist. The same goes for a route with a filter, with a match on anything but every path, or with a backend in another namespace, none of which the proxy would honor. The `Accepted` condition in the status of the route says why.
 
 Removing the hostname or the Gateway from a route deletes the proxy service.
+
+A visitor has to pass all of the restrictions, so allowed CIDRs do not make an exception from the allowed countries. To let in an uptime monitor from elsewhere, give it a second route to the same Service with its own hostname and only `netbird.io/proxy-allowed-cidrs`.
 
 Expose the Kubernetes API server service as a network resource in Netbird.
 
