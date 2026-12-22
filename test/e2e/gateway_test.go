@@ -216,14 +216,15 @@ func TestHTTPRouteLogin(t *testing.T) {
 	svc := e.createBackend(t, ns, "web")
 	require.NoError(t, e.k8s.Create(t.Context(), &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "login", Namespace: ns},
-		StringData: map[string]string{"password": "correct horse"},
+		StringData: map[string]string{"password": "correct horse", "header": "battery staple"},
 	}))
 
 	host := proxyHost("login")
 	route := httpRoute(ns, "login", gw.Name, host, svc.Name, backendServicePort)
 	route.Annotations = map[string]string{
-		proxyAuthAnnotation:       "password",
-		proxyAuthSecretAnnotation: "login",
+		proxyAuthAnnotation:            "password,header",
+		proxyAuthSecretAnnotation:      "login",
+		"netbird.io/proxy-auth-header": "X-Monitor",
 	}
 	require.NoError(t, e.k8s.Create(t.Context(), route))
 
@@ -249,6 +250,22 @@ func TestHTTPRouteLogin(t *testing.T) {
 	}
 	requireLogin()
 
+	// The header gets a client in that cannot fill in the login page, and only
+	// with the right value.
+	require.Eventually(t, func(ctx context.Context) error {
+		status, body, err := proxy.HTTPSGet(ctx, host, "/hostname", http.Header{"X-Monitor": {"battery staple"}})
+		if err != nil {
+			return err
+		}
+		if status != http.StatusOK || !strings.HasPrefix(body, svc.Name+"-") {
+			return fmt.Errorf("answered %d %q to the header, want the Service", status, body)
+		}
+		return nil
+	}, reachTimeout, 3*time.Second)
+	status, body, err := proxy.HTTPSGet(t.Context(), host, "/hostname", http.Header{"X-Monitor": {"wrong"}})
+	require.NoError(t, err)
+	require.False(t, status == http.StatusOK || strings.HasPrefix(body, svc.Name+"-"), "the Service answered a wrong header")
+
 	e.touch(t, route)
 	time.Sleep(5 * time.Second)
 	requireLogin()
@@ -258,6 +275,7 @@ func TestHTTPRouteLogin(t *testing.T) {
 	require.NoError(t, e.k8s.Get(t.Context(), client.ObjectKeyFromObject(route), route))
 	route.Annotations[proxyAuthAnnotation] = "none"
 	delete(route.Annotations, proxyAuthSecretAnnotation)
+	delete(route.Annotations, "netbird.io/proxy-auth-header")
 	require.NoError(t, e.k8s.Update(t.Context(), route))
 	requireProxyAnswers(t, proxy, host, svc.Name+"-")
 

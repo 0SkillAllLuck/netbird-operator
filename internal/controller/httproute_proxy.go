@@ -28,12 +28,16 @@ import (
 const (
 	proxyAnnotationPrefix = "netbird.io/proxy-"
 
-	// proxyAuthAnnotation is "none", or any of "sso", "password" and "pin"
-	// separated by commas, of which a visitor picks one.
+	// proxyAuthAnnotation is "none", or any of "sso", "password", "pin" and
+	// "header" separated by commas, of which a visitor needs one.
 	proxyAuthAnnotation = proxyAnnotationPrefix + "auth"
 	// proxyAuthSecretAnnotation names the Secret in the route's namespace that
-	// holds the password and pin keys.
+	// holds the password, pin and header keys.
 	proxyAuthSecretAnnotation = proxyAnnotationPrefix + "auth-secret"
+	// proxyAuthHeaderAnnotation names the request header that has to have the
+	// value of the Secret's header key. It is for clients that cannot fill in a
+	// login page, such as an uptime monitor.
+	proxyAuthHeaderAnnotation = proxyAnnotationPrefix + "auth-header"
 	// proxySSOGroupsAnnotation limits SSO to members of these NetBird groups.
 	// Without it, SSO admits every user of the account.
 	proxySSOGroupsAnnotation = proxyAnnotationPrefix + "sso-groups"
@@ -46,11 +50,13 @@ const (
 
 	proxyPasswordKey = "password"
 	proxyPINKey      = "pin"
+	proxyHeaderKey   = "header"
 )
 
 var proxyAnnotations = []string{
 	proxyAuthAnnotation,
 	proxyAuthSecretAnnotation,
+	proxyAuthHeaderAnnotation,
 	proxySSOGroupsAnnotation,
 	proxyAllowedCIDRsAnnotation,
 	proxyBlockedCIDRsAnnotation,
@@ -180,7 +186,7 @@ func (r *HTTPRouteReconciler) proxyAuth(ctx context.Context, hr *gwv1.HTTPRoute)
 				return auth, err
 			}
 			auth.BearerAuth = &api.BearerAuthConfig{Enabled: true, DistributionGroups: &groupIDs}
-		case proxyPasswordKey, proxyPINKey:
+		case proxyPasswordKey, proxyPINKey, proxyHeaderKey:
 			if secret == nil {
 				secret, err = r.proxyAuthSecret(ctx, hr)
 				if err != nil {
@@ -191,15 +197,22 @@ func (r *HTTPRouteReconciler) proxyAuth(ctx context.Context, hr *gwv1.HTTPRoute)
 			if value == "" {
 				return auth, invalidRoute("Secret %s has no key %s", secret.Name, method)
 			}
-			if method == proxyPasswordKey {
+			switch method {
+			case proxyPasswordKey:
 				auth.PasswordAuth = &api.PasswordAuthConfig{Enabled: true, Password: value}
-				continue
+			case proxyPINKey:
+				// The login page takes no other PIN, and the API does not say so.
+				if !pinRegexp.MatchString(value) {
+					return auth, invalidRoute("Secret %s: the pin must be 6 digits", secret.Name)
+				}
+				auth.PinAuth = &api.PINAuthConfig{Enabled: true, Pin: value}
+			case proxyHeaderKey:
+				name := hr.Annotations[proxyAuthHeaderAnnotation]
+				if name == "" {
+					return auth, invalidRoute("annotation %s is required for the header login", proxyAuthHeaderAnnotation)
+				}
+				auth.HeaderAuths = &[]api.HeaderAuthConfig{{Enabled: true, Header: name, Value: value}}
 			}
-			// The login page takes no other PIN, and the API does not say so.
-			if !pinRegexp.MatchString(value) {
-				return auth, invalidRoute("Secret %s: the pin must be 6 digits", secret.Name)
-			}
-			auth.PinAuth = &api.PINAuthConfig{Enabled: true, Pin: value}
 		default:
 			return auth, invalidRoute("annotation %s: unknown login %q", proxyAuthAnnotation, method)
 		}
@@ -209,8 +222,11 @@ func (r *HTTPRouteReconciler) proxyAuth(ctx context.Context, hr *gwv1.HTTPRoute)
 	if _, ok := hr.Annotations[proxySSOGroupsAnnotation]; ok && auth.BearerAuth == nil {
 		return auth, invalidRoute("annotation %s needs the sso login", proxySSOGroupsAnnotation)
 	}
+	if _, ok := hr.Annotations[proxyAuthHeaderAnnotation]; ok && auth.HeaderAuths == nil {
+		return auth, invalidRoute("annotation %s needs the header login", proxyAuthHeaderAnnotation)
+	}
 	if _, ok := hr.Annotations[proxyAuthSecretAnnotation]; ok && secret == nil {
-		return auth, invalidRoute("annotation %s needs the password or pin login", proxyAuthSecretAnnotation)
+		return auth, invalidRoute("annotation %s needs the password, pin or header login", proxyAuthSecretAnnotation)
 	}
 	return auth, nil
 }
@@ -218,7 +234,7 @@ func (r *HTTPRouteReconciler) proxyAuth(ctx context.Context, hr *gwv1.HTTPRoute)
 func (r *HTTPRouteReconciler) proxyAuthSecret(ctx context.Context, hr *gwv1.HTTPRoute) (*corev1.Secret, error) {
 	name := hr.Annotations[proxyAuthSecretAnnotation]
 	if name == "" {
-		return nil, invalidRoute("annotation %s is required for a password or pin", proxyAuthSecretAnnotation)
+		return nil, invalidRoute("annotation %s is required for a password, pin or header", proxyAuthSecretAnnotation)
 	}
 	secret := &corev1.Secret{}
 	err := r.Get(ctx, client.ObjectKey{Namespace: hr.Namespace, Name: name}, secret)

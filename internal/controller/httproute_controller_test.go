@@ -168,9 +168,10 @@ var _ = Describe("HTTPRoute Controller", func() {
 		It("publishes with the login and restrictions from the annotations", func() {
 			group, err := rec.Netbird.Groups.Create(ctx, api.GroupRequest{Name: "friends"})
 			Expect(err).NotTo(HaveOccurred())
-			createSecret(map[string]string{"password": "hunter2", "pin": "123456"})
+			createSecret(map[string]string{"password": "hunter2", "pin": "123456", "header": "s3cret"})
 			annotate(map[string]string{
-				proxyAuthAnnotation:             "sso, password, pin",
+				proxyAuthAnnotation:             "sso, password, pin, header",
+				proxyAuthHeaderAnnotation:       "X-Monitor",
 				proxyAuthSecretAnnotation:       "login",
 				proxySSOGroupsAnnotation:        "friends",
 				proxyAllowedCountriesAnnotation: "CH,DE",
@@ -187,6 +188,7 @@ var _ = Describe("HTTPRoute Controller", func() {
 					BearerAuth:   &api.BearerAuthConfig{Enabled: true, DistributionGroups: &[]string{group.Id}},
 					PasswordAuth: &api.PasswordAuthConfig{Enabled: true, Password: "hunter2"},
 					PinAuth:      &api.PINAuthConfig{Enabled: true, Pin: "123456"},
+					HeaderAuths:  &[]api.HeaderAuthConfig{{Enabled: true, Header: "X-Monitor", Value: "s3cret"}},
 				}))
 				Expect(services[0].AccessRestrictions).To(Equal(&api.AccessRestrictions{
 					AllowedCountries: &[]string{"CH", "DE"},
@@ -230,6 +232,9 @@ var _ = Describe("HTTPRoute Controller", func() {
 				hr.Annotations[proxyAuthAnnotation] = "sso"
 				hr.Annotations[proxySSOGroupsAnnotation] = "nobody"
 			}, "does not exist"),
+			Entry("a header name without the login", func(hr *gwv1.HTTPRoute) {
+				hr.Annotations[proxyAuthHeaderAnnotation] = "X-Monitor"
+			}, "needs the header login"),
 			Entry("groups without sso", func(hr *gwv1.HTTPRoute) {
 				hr.Annotations[proxySSOGroupsAnnotation] = "friends"
 			}, "needs the sso login"),
@@ -265,6 +270,14 @@ var _ = Describe("HTTPRoute Controller", func() {
 			Expect(k8sClient.Update(ctx, secret)).To(Succeed())
 			reconcileRoute()
 			Expect(proxyServices()).To(BeEmpty())
+		})
+
+		It("refuses a header login without the name of the header", func() {
+			createSecret(map[string]string{"header": "s3cret"})
+			annotate(map[string]string{proxyAuthAnnotation: "header", proxyAuthSecretAnnotation: "login"})
+			reconcileRoute()
+			Expect(proxyServices()).To(BeEmpty())
+			Expect(accepted().Message).To(ContainSubstring(proxyAuthHeaderAnnotation))
 		})
 
 		It("refuses a PIN the login page would not take", func() {
