@@ -5,6 +5,8 @@ metadata:
   namespace: default
   labels:
     app: nginx
+  annotations:
+    netbird.io/proxy-auth: none
 spec:
   hostnames:
   - nginx-test-app.eu1.netbird.services

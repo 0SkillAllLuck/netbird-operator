@@ -77,6 +77,7 @@ func RecordingClient() (*netbird.Client, *Recorder) {
 	})
 	addHandler(mux, "networks/{network}/resources", func(id string, input api.NetworkResourceRequest, output api.NetworkResource) api.NetworkResource {
 		output.Id = id
+		output.Name = input.Name
 		output.Address = input.Address
 		output.Description = input.Description
 		output.Enabled = input.Enabled
@@ -107,6 +108,13 @@ func RecordingClient() (*netbird.Client, *Recorder) {
 		output.Name = input.Name
 		output.Domain = input.Domain
 		output.Enabled = input.Enabled
+		output.PassHostHeader = input.PassHostHeader
+		output.AccessRestrictions = input.AccessRestrictions
+		// An update without a login removes the one the service had.
+		output.Auth = api.ServiceAuthConfig{}
+		if input.Auth != nil {
+			output.Auth = *input.Auth
+		}
 		if input.Targets != nil {
 			output.Targets = *input.Targets
 		}

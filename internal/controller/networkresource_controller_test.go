@@ -35,8 +35,9 @@ var _ = Describe("NetworkResource Controller", func() {
 		BeforeEach(func() {
 			nbClient := netbirdmock.Client()
 			netResourceRec = &NetworkResourceReconciler{
-				Client:  k8sClient,
-				Netbird: nbClient,
+				Client:      k8sClient,
+				Netbird:     nbClient,
+				ClusterName: "cluster",
 			}
 			netRouterRec = &NetworkRouterReconciler{
 				Client:        k8sClient,
@@ -157,6 +158,7 @@ var _ = Describe("NetworkResource Controller", func() {
 			resource, err := netResourceRec.Netbird.Networks.Resources(netResource.Status.NetworkID).Get(ctx, netResource.Status.ResourceID)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(resource.Address).To(Equal(svc.Spec.ClusterIP))
+			Expect(resource.Name).To(Equal("cluster-" + svc.Namespace + "-" + svc.Name))
 
 			record, err := netResourceRec.Netbird.DNSZones.GetRecord(ctx, netResource.Status.DNSZoneID, netResource.Status.DNSRecordID)
 			Expect(err).NotTo(HaveOccurred())

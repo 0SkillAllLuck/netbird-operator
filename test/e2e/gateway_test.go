@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/rand"
@@ -30,6 +31,9 @@ import (
 const (
 	publicGatewayClass  = "netbird-public"
 	privateGatewayClass = "netbird-private"
+
+	proxyAuthAnnotation       = "netbird.io/proxy-auth"
+	proxyAuthSecretAnnotation = "netbird.io/proxy-auth-secret"
 
 	// routeTimeout is how long a route may take to be served once its Gateway is
 	// programmed. The operator only has to create a network resource by then.
@@ -197,6 +201,72 @@ func TestHTTPRouteBackendPort(t *testing.T) {
 	requireProxyAnswers(t, proxy, host, svc.Name+"-")
 }
 
+// TestHTTPRouteLogin publishes a Service behind a password. The proxy must keep
+// a visitor without it away from the Service, also once the route has been
+// reconciled again, and the route must not stay published without the setting.
+func TestHTTPRouteLogin(t *testing.T) {
+	t.Parallel()
+	e := requireEnv(t)
+	e.requireNetworkFixtures(t)
+	proxy := e.requireProxy(t)
+	ns := e.createNamespace(t, "login")
+
+	router := e.createRouter(t, ns, 1)
+	gw := e.createGateway(t, ns, "public", publicGatewayClass, router.Name)
+	svc := e.createBackend(t, ns, "web")
+	require.NoError(t, e.k8s.Create(t.Context(), &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "login", Namespace: ns},
+		StringData: map[string]string{"password": "correct horse"},
+	}))
+
+	host := proxyHost("login")
+	route := httpRoute(ns, "login", gw.Name, host, svc.Name, backendServicePort)
+	route.Annotations = map[string]string{
+		proxyAuthAnnotation:       "password",
+		proxyAuthSecretAnnotation: "login",
+	}
+	require.NoError(t, e.k8s.Create(t.Context(), route))
+
+	res := &nbv1alpha1.NetworkResource{ObjectMeta: metav1.ObjectMeta{Name: svc.Name, Namespace: ns}}
+	e.waitReady(t, res)
+	requireProxyServices(t, e, host, 1, res.Status.ResourceID)
+
+	requireLogin := func() {
+		t.Helper()
+		services, err := proxyServicesFor(t.Context(), e, host)
+		require.NoError(t, err)
+		require.Len(t, services, 1, "proxy services for %s", host)
+		require.NotNil(t, services[0].Auth.PasswordAuth, "the proxy service has no password")
+		require.True(t, services[0].Auth.PasswordAuth.Enabled, "the password is disabled")
+
+		var body string
+		require.Eventually(t, func(ctx context.Context) error {
+			var err error
+			_, body, err = proxy.HTTPSGet(ctx, host, "/hostname", nil)
+			return err
+		}, reachTimeout, 3*time.Second)
+		require.False(t, strings.HasPrefix(body, svc.Name+"-"), "the Service answered a visitor without the password")
+	}
+	requireLogin()
+
+	e.touch(t, route)
+	time.Sleep(5 * time.Second)
+	requireLogin()
+
+	// Without the password the same route answers, so it was the login that kept
+	// the visitor out and not a proxy that reaches nothing.
+	require.NoError(t, e.k8s.Get(t.Context(), client.ObjectKeyFromObject(route), route))
+	route.Annotations[proxyAuthAnnotation] = "none"
+	delete(route.Annotations, proxyAuthSecretAnnotation)
+	require.NoError(t, e.k8s.Update(t.Context(), route))
+	requireProxyAnswers(t, proxy, host, svc.Name+"-")
+
+	require.NoError(t, e.k8s.Get(t.Context(), client.ObjectKeyFromObject(route), route))
+	delete(route.Annotations, proxyAuthAnnotation)
+	require.NoError(t, e.k8s.Update(t.Context(), route))
+	requireProxyServices(t, e, host, 0, "")
+}
+
 // allowClientsToResource creates a policy that lets the clients group reach the
 // network resource itself, which is how a user grants access to a resource a
 // route created in no group. The returned func deletes the policy, which has to
@@ -266,10 +336,14 @@ func proxyHost(prefix string) string {
 }
 
 // httpRoute builds an HTTPRoute that serves host from the Service's port
-// through the Gateway.
+// through the Gateway, to anyone.
 func httpRoute(namespace, name, gateway, host, service string, port gwv1.PortNumber) *gwv1.HTTPRoute {
 	return &gwv1.HTTPRoute{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        name,
+			Namespace:   namespace,
+			Annotations: map[string]string{proxyAuthAnnotation: "none"},
+		},
 		Spec: gwv1.HTTPRouteSpec{
 			CommonRouteSpec: gwv1.CommonRouteSpec{
 				ParentRefs: []gwv1.ParentReference{{Name: gwv1.ObjectName(gateway)}},
